@@ -1653,3 +1653,150 @@ describe("strategy setup", () => {
     expect(ui.api.build).not.toHaveBeenCalled();
   });
 });
+
+describe("session eviction", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function setupWithClock(initialNow = 1_000_000, sessionIdleTtlMs?: number) {
+    let currentTime = initialNow;
+    const api: HedgeClient = {
+      listVaults: vi.fn(async () => [vaultSummary]),
+      getHoldings: vi.fn(async () => holdings),
+      getStrategies: vi.fn(async () => strategies),
+      getVault: vi.fn(async () => vaultDetail),
+      getNavHistory: vi.fn(async () => navHistory),
+      getRequests: vi.fn(async () => requestQueue),
+      getStrategyHistory: vi.fn(async () => strategyHistory),
+      getPhoenix: vi.fn(async () => phoenixReady),
+      onboardPhoenix: vi.fn(async () => { throw new Error("unexpected"); }),
+      getQuote: vi.fn(async () => quote),
+      build: vi.fn(async () => { throw new Error("unexpected"); }),
+      send: vi.fn(async () => { throw new Error("unexpected"); }),
+      status: vi.fn(async () => { throw new Error("unexpected"); }),
+      searchPools: vi.fn(async () => poolSearch),
+      getPool: vi.fn(async () => pool),
+      getToken: vi.fn(async (_vault: string, mint: string) => ({ mint, symbol: "PASTED", decimals: 6, priceUsd: null, verified: false })),
+      execute: () => { throw new Error("unexpected"); },
+    };
+    const wallets = createWalletStore(undefined, randomBytes(32));
+    wallets.setApiKey(ALLOWED_USER, wallets.add(ALLOWED_USER, manager, "imported").wallet.id, API_KEY);
+    const keypairSpy = vi.spyOn(wallets, "keypair");
+    const bot = createBot({
+      token: "123:test",
+      allowedUserIds: new Set([ALLOWED_USER]),
+      wallets,
+      clientFor: () => api,
+      now: () => currentTime,
+      ...(sessionIdleTtlMs !== undefined && { sessionIdleTtlMs }),
+    });
+    bot.botInfo = { id: 1, is_bot: true, first_name: "Bot", username: "hv_test_bot", can_join_groups: false, can_read_all_group_messages: false, supports_inline_queries: false };
+    const calls: { method: string; payload: SentPayload }[] = [];
+    let nextMessageId = 100;
+    vi.spyOn(Telegram.prototype, "callApi").mockImplementation(async (method, payload) => {
+      const msg = payload as SentPayload;
+      calls.push({ method, payload: msg });
+      if (method === "sendMessage") {
+        return { message_id: nextMessageId++, date: 0, chat: { id: ALLOWED_USER, type: "private" }, text: msg.text } as never;
+      }
+      return true as never;
+    });
+    const send = (text: string) => bot.handleUpdate(commandUpdate(ALLOWED_USER, text));
+    const tap = (data: string) => bot.handleUpdate(callbackUpdate(ALLOWED_USER, data));
+    const lastScreen = () => {
+      const screen = calls.filter((c) => c.method === "sendMessage" || c.method === "editMessageText").map((c) => c.payload).at(-1);
+      if (!screen) throw new Error("no screen shown");
+      return screen;
+    };
+    const buttons = () => (lastScreen().reply_markup?.inline_keyboard ?? []).flat();
+    const click = async (label: string) => {
+      const target = buttons().find((b) => b.text === label);
+      if (!target) throw new Error(`no "${label}" button`);
+      await tap(target.callback_data);
+    };
+    return {
+      wallets,
+      keypairSpy,
+      send,
+      tap,
+      click,
+      buttons,
+      lastScreen,
+      advance: (ms: number) => { currentTime += ms; },
+    };
+  }
+
+  it("evicts the cached session when active wallet or API key becomes unavailable in sessionOf", async () => {
+    const ui = setupWithClock();
+    await ui.send("/start");
+    expect(ui.keypairSpy).toHaveBeenCalledTimes(1);
+
+    const activeSpy = vi.spyOn(ui.wallets, "active").mockReturnValue(undefined);
+    await ui.send("/start");
+    expect(ui.lastScreen().text).toContain("Add the wallet that manages your vault to start.");
+    activeSpy.mockRestore();
+
+    // Next call with the same wallet & API key must rebuild the session (keypair decrypted again).
+    await ui.send("/start");
+    expect(ui.keypairSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("evicts the cached session immediately when the user removes a wallet", async () => {
+    const ui = setupWithClock();
+    await ui.send("/start");
+    await ui.click("1. Demo");
+    await ui.click("💱 Swap");
+    const solButton = ui.buttons().find((b) => b.text === "SOL")?.callback_data ?? "";
+    expect(solButton).not.toBe("");
+
+    await ui.send("/wallet");
+    await ui.click("🔀 My wallets · switch");
+    await ui.click("🗑");
+    await ui.click("🗑 Yes, remove it");
+
+    // Re-adding a wallet and tapping the old form button must fail because the old session was deleted.
+    ui.wallets.setApiKey(ALLOWED_USER, ui.wallets.add(ALLOWED_USER, manager, "imported").wallet.id, API_KEY);
+    await ui.tap(solButton);
+    expect(ui.lastScreen().text).toBe("❌ This button expired. Send /start to begin again.");
+    expect(ui.keypairSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("evicts idle sessions after 30 minutes of inactivity", async () => {
+    const ui = setupWithClock();
+    await ui.send("/start");
+    expect(ui.keypairSpy).toHaveBeenCalledTimes(1);
+
+    // 29 minutes later: still cached, refreshes lastUsedAt.
+    ui.advance(29 * 60_000);
+    await ui.send("/start");
+    expect(ui.keypairSpy).toHaveBeenCalledTimes(1);
+
+    // Another 29 minutes later: still cached because the previous interaction refreshed it.
+    ui.advance(29 * 60_000);
+    await ui.send("/start");
+    expect(ui.keypairSpy).toHaveBeenCalledTimes(1);
+
+    // 30 minutes of inactivity: evicted and rebuilt on next access.
+    ui.advance(30 * 60_000);
+    await ui.send("/start");
+    expect(ui.keypairSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("automatically clears idle sessions via background sweep", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const ui = setupWithClock(1_000_000);
+    await ui.send("/start");
+    expect(ui.keypairSpy).toHaveBeenCalledTimes(1);
+
+    ui.advance(30 * 60_000);
+    vi.advanceTimersByTime(60_000);
+
+    // Even if clock is moved back before TTL, the background sweep already deleted the session.
+    ui.advance(-29 * 60_000);
+    await ui.send("/start");
+    expect(ui.keypairSpy).toHaveBeenCalledTimes(2);
+  });
+});
