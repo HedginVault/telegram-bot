@@ -77,6 +77,8 @@ function looksLikePrivateKey(text: string): boolean {
  * One user's active wallet with its API client and button stores. Switching wallets builds a
  * new session, so buttons made for the old wallet expire instead of acting with the new one.
  */
+export const DEFAULT_SESSION_IDLE_TTL_MS = 30 * 60_000;
+
 interface Session {
   walletId: string;
   apiKey: string;
@@ -84,6 +86,7 @@ interface Session {
   /** Signs as the vault manager; the SDK refuses transactions it did not expect this key to pay for. */
   signer: TransactionSigner;
   executing: boolean;
+  lastUsedAt: number;
 }
 
 /** What a chat is typing into, and the messages to tidy up once it answers. */
@@ -102,28 +105,51 @@ export function createBot(options: {
   runInBackground?: (task: Promise<void>) => void;
   /** Unset means alert linking replies that it is not set up. */
   alerts?: AlertsLink;
+  /** Clock for session idle eviction; defaults to Date.now. */
+  now?: () => number;
+  /** Idle session TTL in ms before decrypted signers are cleared from memory. */
+  sessionIdleTtlMs?: number;
 }): Telegraf {
   const { wallets, clientFor } = options;
   const runInBackground = options.runInBackground ?? ((task: Promise<void>) => void task);
+  const now = options.now ?? Date.now;
+  const sessionIdleTtlMs = options.sessionIdleTtlMs ?? DEFAULT_SESSION_IDLE_TTL_MS;
   const bot = new Telegraf(options.token);
-  // ponytail: in memory and never evicted, so a restart forgets half-typed answers and expires every
-  // session's buttons; evict idle sessions if memory grows with public users.
   const sessions = new Map<number, Session>();
   const awaiting = new Map<number, AwaitingInput>();
 
+  function evictIdleSessions(timestamp: number): void {
+    for (const [id, session] of sessions) {
+      if (!session.executing && timestamp - session.lastUsedAt >= sessionIdleTtlMs) {
+        sessions.delete(id);
+      }
+    }
+  }
+  setInterval(() => evictIdleSessions(now()), Math.min(sessionIdleTtlMs, 60_000)).unref();
+
   /** The user's active session, or undefined when they still need a wallet with an API key. */
   function sessionOf(userId: number): Session | undefined {
+    const timestamp = now();
+    evictIdleSessions(timestamp);
     const active = wallets.active(userId);
     const apiKey = active && wallets.apiKey(userId, active.id);
-    if (!active || !apiKey) return undefined;
+    if (!active || !apiKey) {
+      sessions.delete(userId);
+      return undefined;
+    }
     const current = sessions.get(userId);
-    if (current?.walletId === active.id && current.apiKey === apiKey) return current;
+    if (current?.walletId === active.id && current.apiKey === apiKey) {
+      current.lastUsedAt = timestamp;
+      return current;
+    }
+    sessions.delete(userId);
     const session: Session = {
       walletId: active.id,
       apiKey,
       deps: { api: clientFor(apiKey), positions: createIdStore(), actions: createIdStore(), forms: createIdStore() },
       signer: keypairSigner(wallets.keypair(userId, active.id)),
       executing: false,
+      lastUsedAt: timestamp,
     };
     sessions.set(userId, session);
     return session;
@@ -268,6 +294,9 @@ export function createBot(options: {
     try {
       if (isWalletScreen(screen)) {
         const result = walletScreen(screen, userId, wallets);
+        if (screen.kind === "walletRemoved" || screen.kind === "walletUse" || screen.kind === "walletNew") {
+          sessions.delete(userId);
+        }
         await ctx.answerCbQuery();
         if (result.kind === "ask") {
           const prompt = await ctx.reply(result.prompt, { reply_markup: keyboard([[button("✖️ Cancel", { kind: "wallet" })]]) });
@@ -322,6 +351,7 @@ export function createBot(options: {
       await ctx.deleteMessage(ctx.message.message_id).catch(() => undefined);
       try {
         const screen = await applyWalletText(pending.input, ctx.message.text, ctx.from.id, wallets, checkApiKey);
+        sessions.delete(ctx.from.id);
         awaiting.delete(ctx.chat.id);
         await ctx.deleteMessage(pending.promptMessageId).catch(() => undefined);
         await replyScreen(ctx, screen);
