@@ -1,4 +1,4 @@
-import { type HedgeClient, type InclusiveBinRange, type Strategy, type VaultStatus, type VaultSummary, binPrice, flipRange, flipSide } from "@hedginxyz/sdk";
+import { type HedgeClient, type InclusiveBinRange, type Strategy, type VaultSummary, binPrice, flipRange, flipSide } from "@hedginxyz/sdk";
 import { type PendingAction, REMOVE_BPS, type RangeBins, type RemoveBps, type SideBins, type SideLiquidity, actionVault } from "./actions";
 import {
   type Form,
@@ -59,11 +59,6 @@ const confirmButton = (deps: ScreenDeps, text: string, action: PendingAction) =>
 
 type DlmmStrategy = Extract<Strategy, { type: "dlmm" }>;
 export const NAV_HISTORY_LIMIT = 10;
-const STATUS_BUTTONS: { status: VaultStatus; text: string }[] = [
-  { status: "normal", text: "🟢 Normal" },
-  { status: "reduceOnly", text: "🟡 Reduce-only" },
-  { status: "paused", text: "🔴 Paused" },
-];
 const pairLabel = (s: DlmmStrategy) => `${s.tokenX.symbol}/${s.tokenY.symbol}`;
 
 /**
@@ -234,7 +229,6 @@ export async function renderScreen(screen: Screen, deps: ScreenDeps): Promise<Re
             update(detail.depositPaused ? "▶️ Resume deposits" : "⏸ Pause deposits", { depositPaused: !detail.depositPaused }),
             update(detail.withdrawalPaused ? "▶️ Resume withdrawals" : "⏸ Pause withdrawals", { withdrawalPaused: !detail.withdrawalPaused }),
           ],
-          STATUS_BUTTONS.filter((b) => b.status !== detail.status).map((b) => update(b.text, { status: b.status })),
           [button("✏️ Edit fees and limits", { kind: "editSettings", vault: vault.address })],
           [
             confirmButton(deps, "💰 Claim manager fee", { kind: "vaultClaimFee", vault: vault.address }),

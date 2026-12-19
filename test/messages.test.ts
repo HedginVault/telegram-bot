@@ -135,7 +135,7 @@ const hostileActions: PendingAction[] = [
   { kind: "phoenixCancel", vault: VAULT, symbol: HOSTILE },
   { kind: "phoenixSweep", vault: VAULT },
   { kind: "vaultCreate", name: HOSTILE, deposit: { ...hostileToken, mint: HOSTILE }, ...hostileParams },
-  { kind: "vaultUpdate", vault: VAULT, deposit: hostileToken, changes: { status: "paused", depositPaused: true, withdrawalPaused: false, ...hostileParams } },
+  { kind: "vaultUpdate", vault: VAULT, deposit: hostileToken, changes: { depositPaused: true, withdrawalPaused: false, ...hostileParams } },
   { kind: "vaultClaimFee", vault: VAULT },
   { kind: "vaultClose", vault: VAULT },
 ];

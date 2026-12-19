@@ -200,7 +200,7 @@ describe("toActionRequest", () => {
       { kind: "vaultCreate", name: "A", deposit: usdc, performanceFeeBps: 1, managementFeeBps: 2, depositCap: "3", minDeposit: "4", minWithdrawalShares: "5" },
       { action: "vault/initialize", name: "A", depositMint: USDC, performanceFeeBps: 1, managementFeeBps: 2, depositCap: "3", minDeposit: "4", minWithdrawalShares: "5" },
     ],
-    [{ kind: "vaultUpdate", vault: VAULT, deposit: usdc, changes: { status: "reduceOnly", depositPaused: true } }, { action: "vault/update", vault: VAULT, status: "reduceOnly", depositPaused: true }],
+    [{ kind: "vaultUpdate", vault: VAULT, deposit: usdc, changes: { depositPaused: true } }, { action: "vault/update", vault: VAULT, depositPaused: true }],
     [{ kind: "vaultClaimFee", vault: VAULT }, { action: "vault/claim-fee", vault: VAULT }],
     [{ kind: "vaultClose", vault: VAULT }, { action: "vault/close", vault: VAULT }],
   ];
