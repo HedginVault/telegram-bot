@@ -169,13 +169,14 @@
   resolved "https://registry.yarnpkg.com/@esbuild/win32-x64/-/win32-x64-0.28.2.tgz#b21affb804cc167c133d95f45b3a1dc1323b9a87"
   integrity sha512-5ebpxr3nWMzrL/rnUI755Jkuee0bHL/Gq0WTF9lvcpv73wAp5eu8MfBUgWK9bhWvZjj7yX8etf/8tI8Ney695g==
 
-"@hedginxyz/sdk@^0.5.0":
-  version "0.5.0"
-  resolved "https://registry.yarnpkg.com/@hedginxyz/sdk/-/sdk-0.5.0.tgz#e389011955e7500d1b93623b1d0852ab214de112"
-  integrity sha512-bvuzMHsK7PSPUGkCVHqWWzdhzw2HGhaQmztImCE0ulM/It8zqelV5DAldg+xro41ZoZ6ui03shZCTaT3r3dtdQ==
+"@hedginxyz/sdk@^0.9.1":
+  version "0.9.1"
+  resolved "https://registry.yarnpkg.com/@hedginxyz/sdk/-/sdk-0.9.1.tgz#b93af7e740932dee2ef383d0347055a0b9fc88e1"
+  integrity sha512-dbzaXgmKCOHJ9wJS1MtZSZ6v0qu09k/2Vtuv6PmHgvXPiFN2g7Z/4b0pw4co5FoEmicFNdEevqeM5oAOnU8nuA==
   dependencies:
     "@coral-xyz/anchor" "^0.31.1"
     bs58 "4.0.1"
+    buffer "^6.0.3"
     zod "^3.23"
 
 "@jridgewell/sourcemap-codec@^1.5.5":

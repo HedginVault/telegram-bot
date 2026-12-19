@@ -11,7 +11,6 @@ import {
   type Strategy,
   type StrategyHistoryItem,
   type VaultDetail,
-  type VaultStatus,
   type VaultSummary,
 } from "@hedginxyz/sdk";
 import { type Liquidity, MAX_ACTIVE_BIN_SLIPPAGE, ZAP_OUT_SLIPPAGE_BPS, type PendingAction, type RangeBins, type SideBins, type SideLiquidity, type VaultChanges } from "./actions";
@@ -720,11 +719,8 @@ export function actionTitle(action: PendingAction): string {
   }
 }
 
-const STATUS_WORDS: Record<VaultStatus, string> = { normal: "Normal", reduceOnly: "Reduce-only", paused: "Paused" };
-
 function changeLines(changes: VaultChanges, deposit: TokenRef): string[] {
   const lines: string[] = [];
-  if (changes.status !== undefined) lines.push(`Status → <b>${STATUS_WORDS[changes.status]}</b>`);
   if (changes.depositPaused !== undefined) lines.push(`Deposits → <b>${changes.depositPaused ? "paused" : "open"}</b>`);
   if (changes.withdrawalPaused !== undefined) lines.push(`Withdrawals → <b>${changes.withdrawalPaused ? "paused" : "open"}</b>`);
   if (changes.performanceFeeBps !== undefined) lines.push(`Performance fee → <b>${feePercent(changes.performanceFeeBps)}</b>`);
@@ -869,10 +865,6 @@ function receipt(action: PendingAction, quote: Quote | undefined): Receipt {
       break;
     case "vaultUpdate":
       r.rows.push(...changeLines(action.changes, action.deposit));
-      if (action.changes.status === "paused") {
-        r.warnings.push("⚠️ Paused stops depositors from withdrawing, and blocks deposits and trading, until you set the vault back to Normal.");
-      }
-      if (action.changes.status === "reduceOnly") r.notes.push("Reduce-only blocks new deposits and new trades. Withdrawals still work.");
       if (action.changes.performanceFeeBps !== undefined || action.changes.managementFeeBps !== undefined) {
         r.notes.push("New fees may take effect only after a waiting period. ⚙️ Settings shows when.");
       }

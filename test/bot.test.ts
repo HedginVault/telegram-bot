@@ -88,6 +88,9 @@ function setup(overrides: Partial<HedgeClient> = {}, wallet: Keypair | null = ma
     getRequests: vi.fn(async () => requestQueue),
     getStrategyHistory: vi.fn(async () => strategyHistory),
     getPhoenix: vi.fn(async () => phoenixReady),
+    listProPools: vi.fn(async () => { throw new Error("unexpected"); }),
+    listProStrategies: vi.fn(async () => { throw new Error("unexpected"); }),
+    getDlmmPro: vi.fn(async () => { throw new Error("unexpected"); }),
     onboardPhoenix: vi.fn(async () => {
       throw new Error("unexpected onboard");
     }),
@@ -1477,14 +1480,12 @@ describe("phoenix", () => {
 describe("vault settings", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("offers toggles and the statuses the vault is not in", async () => {
+  it("offers toggles and no status buttons", async () => {
     const ui = setup();
     await openVault(ui, "⚙️ Settings");
     expect(ui.buttons().map((b) => b.text)).toEqual([
       "⏸ Pause deposits",
       "▶️ Resume withdrawals",
-      "🟡 Reduce-only",
-      "🔴 Paused",
       "✏️ Edit fees and limits",
       "💰 Claim manager fee",
       "🗑 Close vault",
@@ -1496,25 +1497,12 @@ describe("vault settings", () => {
   it.each([
     ["⏸ Pause deposits", { vault: VAULT, depositPaused: true }],
     ["▶️ Resume withdrawals", { vault: VAULT, withdrawalPaused: false }],
-    ["🟡 Reduce-only", { vault: VAULT, status: "reduceOnly" }],
   ])("%s sends one vault/update with only that field", async (label, body) => {
     const ui = setup(tradingApi());
     await openVault(ui, "⚙️ Settings");
     await ui.click(label);
     await confirm(ui);
     expect(ui.api.build).toHaveBeenCalledWith("vault/update", body);
-  });
-
-  it("warns in plain words before pausing the vault", async () => {
-    const ui = setup(tradingApi());
-    await openVault(ui, "⚙️ Settings");
-    await ui.click("🔴 Paused");
-    expect(ui.lastScreen().text).toContain("Status → <b>Paused</b>");
-    expect(ui.lastScreen().text).toContain(
-      "<blockquote>⚠️ Paused stops depositors from withdrawing, and blocks deposits and trading, until you set the vault back to Normal.</blockquote>",
-    );
-    await confirm(ui);
-    expect(ui.api.build).toHaveBeenCalledWith("vault/update", { vault: VAULT, status: "paused" });
   });
 
   it("edits fees and limits and sends only the changed fields", async () => {
@@ -1671,6 +1659,9 @@ describe("session eviction", () => {
       getRequests: vi.fn(async () => requestQueue),
       getStrategyHistory: vi.fn(async () => strategyHistory),
       getPhoenix: vi.fn(async () => phoenixReady),
+      listProPools: vi.fn(async () => { throw new Error("unexpected"); }),
+      listProStrategies: vi.fn(async () => { throw new Error("unexpected"); }),
+      getDlmmPro: vi.fn(async () => { throw new Error("unexpected"); }),
       onboardPhoenix: vi.fn(async () => { throw new Error("unexpected"); }),
       getQuote: vi.fn(async () => quote),
       build: vi.fn(async () => { throw new Error("unexpected"); }),
