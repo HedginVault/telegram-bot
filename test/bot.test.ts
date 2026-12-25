@@ -13,6 +13,7 @@ import { Keypair, PublicKey, TransactionInstruction, TransactionMessage, Version
 import bs58 from "bs58";
 import { randomBytes } from "node:crypto";
 import { createBot } from "../src/bot";
+import { createUpdateQueue } from "../src/update-queue";
 import { createWalletStore } from "../src/wallets";
 import {
   POOL,
@@ -463,6 +464,18 @@ describe("trading", () => {
     expect(ui.api.build).toHaveBeenCalledTimes(1);
     expect(ui.api.build).toHaveBeenCalledWith("jupiter/swap", { vault: VAULT, sourceMint: SOL, destinationMint: USDC, amount: "5000000", slippageBps: 50 });
     expect(ui.replies.at(-1)).toBe("❌ This confirmation was already used or has expired. Start again from /start.");
+  });
+
+  it("runs a confirmation once when both taps wait in the update queue", async () => {
+    const ui = setup(tradingApi());
+    await openSwapQuote(ui);
+    await ui.click("⚡ Swap SOL → USDC");
+    const confirm = ui.buttons().find((b) => b.text === "✅ Confirm & send")?.callback_data ?? "";
+    ui.bot.handleUpdate = createUpdateQueue(ui.bot.handleUpdate.bind(ui.bot)).push;
+    await Promise.all([ui.tap(confirm), ui.tap(confirm), ui.send("/wallet")]);
+    await vi.waitFor(() => expect(ui.replies.at(-1)).toContain("allet"));
+    await ui.settle();
+    expect(ui.api.build).toHaveBeenCalledTimes(1);
   });
 
   it("starts no trade and stays usable when Telegram refuses the answer to an old confirm tap", async () => {

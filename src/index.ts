@@ -2,6 +2,7 @@ import { createHedgeClient } from "@hedginxyz/sdk";
 import { createAlertsLink } from "./alerts-link";
 import { createBot } from "./bot";
 import { loadConfig } from "./config";
+import { createUpdateQueue } from "./update-queue";
 import { createWalletStore } from "./wallets";
 
 const config = loadConfig(process.env);
@@ -14,8 +15,15 @@ const bot = createBot({
   alerts: createAlertsLink(fetch, config.apiBaseUrl, config.alertsLinkSecret),
 });
 
-process.once("SIGINT", () => bot.stop("SIGINT"));
-process.once("SIGTERM", () => bot.stop("SIGTERM"));
+const updates = createUpdateQueue(bot.handleUpdate.bind(bot));
+bot.handleUpdate = updates.push;
+
+const stop = (signal: string) => {
+  updates.stop();
+  bot.stop(signal);
+};
+process.once("SIGINT", () => stop("SIGINT"));
+process.once("SIGTERM", () => stop("SIGTERM"));
 
 console.log(
   `[telegram-bot] starting, API ${config.apiBaseUrl}, ` +
