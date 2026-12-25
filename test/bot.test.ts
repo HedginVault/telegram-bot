@@ -1,4 +1,4 @@
-import { Telegram } from "telegraf";
+import { Context, Telegram } from "telegraf";
 import type { Update } from "telegraf/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -463,6 +463,24 @@ describe("trading", () => {
     expect(ui.api.build).toHaveBeenCalledTimes(1);
     expect(ui.api.build).toHaveBeenCalledWith("jupiter/swap", { vault: VAULT, sourceMint: SOL, destinationMint: USDC, amount: "5000000", slippageBps: 50 });
     expect(ui.replies.at(-1)).toBe("❌ This confirmation was already used or has expired. Start again from /start.");
+  });
+
+  it("starts no trade and stays usable when Telegram refuses the answer to an old confirm tap", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const ui = setup(tradingApi());
+    await openSwapQuote(ui);
+    await ui.click("⚡ Swap SOL → USDC");
+    const answer = vi.spyOn(Context.prototype, "answerCbQuery").mockRejectedValue(new Error("query is too old"));
+    await ui.click("✅ Confirm & send");
+    await ui.settle();
+    expect(ui.api.build).not.toHaveBeenCalled();
+
+    answer.mockRestore();
+    await openSwapQuote(ui);
+    await ui.click("⚡ Swap SOL → USDC");
+    await ui.click("✅ Confirm & send");
+    await ui.settle();
+    expect(ui.api.build).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a second action while one is still running", async () => {
