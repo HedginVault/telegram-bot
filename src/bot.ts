@@ -175,7 +175,13 @@ export function createBot(options: {
     const action = session.deps.actions.take(actionId);
     if (!action) throw new ScreenNotice("This confirmation was already used or has expired. Start again from /start.");
     session.executing = true;
-    await ctx.answerCbQuery();
+    try {
+      await ctx.answerCbQuery();
+    } catch (error) {
+      // Telegram refuses answers to old taps; without this the session would refuse every later trade.
+      session.executing = false;
+      throw error;
+    }
     runInBackground(trackAction(ctx, action, session));
   }
 
